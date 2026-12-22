@@ -10,6 +10,11 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.content.ContentValues;
+import android.media.MediaRecorder;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -24,6 +29,8 @@ public class FmService extends Service {
     public static final String ACTION_SEEK_DOWN = "id.landark.radiofm.SEEK_DOWN";
     public static final String ACTION_SCAN = "id.landark.radiofm.SCAN";
     public static final String ACTION_SPEAKER = "id.landark.radiofm.SPEAKER";
+    public static final String ACTION_RECORD = "id.landark.radiofm.RECORD";
+    public static final String ACTION_TIMER = "id.landark.radiofm.TIMER";
     public static final String ACTION_STATE = "id.landark.radiofm.STATE";
 
     public static boolean enabled = false;
@@ -33,6 +40,8 @@ public class FmService extends Service {
     public static String status = "";
     public static String rds = "";
     public static long rssi = Long.MIN_VALUE;
+    public static boolean recording = false;
+    public static long timerEndMs = 0;
     public static final List<Long> scanResults = new ArrayList<Long>();
     public static final List<String> eventLog = new ArrayList<String>();
     private volatile boolean manualScan = false;
@@ -45,6 +54,10 @@ public class FmService extends Service {
     }
 
     private Object fm;
+    private MediaRecorder recorder;
+    private ParcelFileDescriptor recordFd;
+    private String recordName = "";
+    private Runnable timerRunnable;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable poller;
 
@@ -97,6 +110,14 @@ public class FmService extends Service {
                 if (!enabled) powerOn(0);
                 if (scanning) cancelScan();
                 else startScan();
+            } else if (ACTION_RECORD.equals(action)) {
+                if (recording) stopRecording();
+                else {
+                    if (!enabled) powerOn(0);
+                    startRecording();
+                }
+            } else if (ACTION_TIMER.equals(action)) {
+                setTimer(intent.getIntExtra("minutes", 0));
             } else if (ACTION_SPEAKER.equals(action)) {
                 speaker = !speaker;
                 call("setSpeakerEnabled", new Class<?>[]{boolean.class}, speaker);
@@ -129,6 +150,92 @@ public class FmService extends Service {
         startForeground(1, buildNotification());
         startPolling();
         broadcast();
+    }
+
+    private void setTimer(int minutes) {
+        if (timerRunnable != null) handler.removeCallbacks(timerRunnable);
+        timerRunnable = null;
+        if (minutes <= 0) {
+            timerEndMs = 0;
+            status = "Timer mati";
+        } else {
+            timerEndMs = System.currentTimeMillis() + minutes * 60000L;
+            status = "Timer " + minutes + " menit";
+            timerRunnable = new Runnable() {
+                @Override public void run() {
+                    timerEndMs = 0;
+                    if (recording) stopRecording();
+                    if (enabled) powerOff();
+                }
+            };
+            handler.postDelayed(timerRunnable, minutes * 60000L);
+        }
+        broadcast();
+    }
+
+    private void startRecording() {
+        try {
+            try { call("setRecordMode", new Class<?>[]{boolean.class}, true); }
+            catch (Throwable ignored) {}
+            int source = 7;
+            try {
+                Object v = MediaRecorder.class
+                        .getMethod("semGetInputSource", int.class).invoke(null, 2);
+                if (v instanceof Number) source = ((Number) v).intValue();
+            } catch (Throwable ignored) {}
+            log("sumber rekam " + source);
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",
+                    java.util.Locale.US).format(new java.util.Date());
+            recordName = "RadioFM-" + String.format(java.util.Locale.US, "%.1f",
+                    freqKhz / 1000.0) + "-" + stamp + ".m4a";
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Audio.Media.DISPLAY_NAME, recordName);
+            values.put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4");
+            values.put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/RadioFM");
+            Uri uri = getContentResolver().insert(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("gagal buat file");
+            recordFd = getContentResolver().openFileDescriptor(uri, "w");
+            recorder = new MediaRecorder();
+            recorder.setAudioSource(source);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioChannels(2);
+            recorder.setAudioSamplingRate(44100);
+            recorder.setAudioEncodingBitRate(128000);
+            recorder.setOutputFile(recordFd.getFileDescriptor());
+            recorder.prepare();
+            recorder.start();
+            recording = true;
+            status = "Merekam… " + recordName;
+        } catch (Throwable t) {
+            recording = false;
+            status = "Rekam gagal: " + friendlyError(t);
+            log("rekam gagal " + t);
+            releaseRecorder();
+        }
+        broadcast();
+    }
+
+    private void stopRecording() {
+        try {
+            if (recorder != null) recorder.stop();
+            status = "Rekaman tersimpan: Music/RadioFM/" + recordName;
+        } catch (Throwable t) {
+            status = "Rekaman berhenti: " + friendlyError(t);
+        }
+        recording = false;
+        releaseRecorder();
+        try { call("setRecordMode", new Class<?>[]{boolean.class}, false); }
+        catch (Throwable ignored) {}
+        broadcast();
+    }
+
+    private void releaseRecorder() {
+        try { if (recorder != null) recorder.release(); } catch (Throwable ignored) {}
+        recorder = null;
+        try { if (recordFd != null) recordFd.close(); } catch (Throwable ignored) {}
+        recordFd = null;
     }
 
     private void powerOff() {

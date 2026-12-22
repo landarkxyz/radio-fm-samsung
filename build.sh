@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build RadioFM-v9.apk — radio FM offline untuk Samsung berchip FM
+# Build RadioFM-v10.apk — radio FM offline untuk Samsung berchip FM
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 CHART="$ROOT/../chart-apk"
@@ -12,7 +12,7 @@ BT="$SDK/build-tools/34.0.0"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 APP="$ROOT/app"
 BUILD="$ROOT/build"
-OUT="$ROOT/RadioFM-v9.apk"
+OUT="$ROOT/RadioFM-v10.apk"
 KS="$ROOT/radiofm.keystore"
 PWFILE="$ROOT/keystore-password.txt"
 

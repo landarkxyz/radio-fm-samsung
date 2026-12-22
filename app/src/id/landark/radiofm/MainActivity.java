@@ -97,6 +97,8 @@ public class MainActivity extends Activity {
 
     private TextView freqText, rdsText, statusText, signalText;
     private Button powerButton, speakerButton, scanButton, starButton;
+    private Button recordButton, timerButton;
+    private int timerMinutes = 0;
     private SeekBar dial;
     private LinearLayout stationList;
     private BroadcastReceiver receiver;
@@ -280,6 +282,44 @@ public class MainActivity extends Activity {
         row2.addView(starButton, stLp);
         root.addView(row2);
 
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.setGravity(Gravity.CENTER);
+        row3.setPadding(0, dp(8), 0, dp(4));
+        recordButton = chipButton("● Rekam");
+        recordButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    requestPermissions(new String[]{
+                            "android.permission.RECORD_AUDIO"}, 2);
+                }
+                send(FmService.ACTION_RECORD, 0);
+            }
+        });
+        row3.addView(recordButton);
+        timerButton = chipButton("Timer tidur");
+        LinearLayout.LayoutParams tmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tmLp.leftMargin = dp(10);
+        timerButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int[] choices = {0, 15, 30, 60};
+                int idx = 0;
+                for (int i = 0; i < choices.length; i++) {
+                    if (choices[i] == timerMinutes) idx = i;
+                }
+                timerMinutes = choices[(idx + 1) % choices.length];
+                Intent intent = new Intent(MainActivity.this, FmService.class);
+                intent.setAction(FmService.ACTION_TIMER);
+                intent.putExtra("minutes", timerMinutes);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
+                else startService(intent);
+                sync();
+            }
+        });
+        row3.addView(timerButton, tmLp);
+        root.addView(row3);
+
         // Daftar favorit + hasil pindai
         ScrollView scroll = new ScrollView(this);
         stationList = new LinearLayout(this);
@@ -411,6 +451,14 @@ public class MainActivity extends Activity {
         powerButton.setText(FmService.enabled ? "❚❚" : "▶");
         speakerButton.setText(FmService.speaker ? "Earphone" : "Speaker");
         scanButton.setText(FmService.scanning ? "Berhenti pindai" : "Pindai stasiun");
+        recordButton.setText(FmService.recording ? "■ Berhenti rekam" : "● Rekam");
+        if (FmService.timerEndMs > System.currentTimeMillis()) {
+            long leftMin = (FmService.timerEndMs - System.currentTimeMillis() + 59999) / 60000;
+            timerButton.setText("Timer " + leftMin + " mnt");
+        } else {
+            timerMinutes = 0;
+            timerButton.setText("Timer tidur");
+        }
         boolean fav = favorites().contains(String.valueOf(FmService.freqKhz));
         starButton.setText(fav ? "★ Favorit" : "☆ Favorit");
         if (!dialFromUser) {
