@@ -425,6 +425,21 @@ public class MainActivity extends Activity {
             stationList.addView(sectionLabel("Hasil pindai · " + scanned.size() + " stasiun"));
             for (long freq : scanned) stationList.addView(stationRow(freq, false));
         }
+        List<String> logs;
+        synchronized (FmService.eventLog) {
+            logs = new ArrayList<String>(FmService.eventLog);
+        }
+        if (!logs.isEmpty()) {
+            stationList.addView(sectionLabel("Catatan teknis"));
+            int from = Math.max(0, logs.size() - 12);
+            for (int i = from; i < logs.size(); i++) {
+                TextView line = new TextView(this);
+                line.setText(logs.get(i));
+                line.setTextColor(MUTED);
+                line.setTextSize(11);
+                stationList.addView(line);
+            }
+        }
         String city = "";
         for (String[] p : PRESETS) {
             if (!p[0].equals(city)) {

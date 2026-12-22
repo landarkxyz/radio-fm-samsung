@@ -33,6 +33,15 @@ public class FmService extends Service {
     public static String status = "";
     public static String rds = "";
     public static final List<Long> scanResults = new ArrayList<Long>();
+    public static final List<String> eventLog = new ArrayList<String>();
+    private volatile boolean manualScan = false;
+
+    public static void log(String line) {
+        synchronized (eventLog) {
+            eventLog.add(line);
+            while (eventLog.size() > 30) eventLog.remove(0);
+        }
+    }
 
     private Object fm;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -168,19 +177,63 @@ public class FmService extends Service {
         }).start();
     }
 
-    private void startScan() throws Exception {
+    private void startScan() {
         synchronized (scanResults) { scanResults.clear(); }
-        call("startScan", new Class<?>[0]);
         scanning = true;
-        status = "Memindai stasiun…";
+        manualScan = true;
+        status = "Memindai… 0 stasiun ketemu";
         broadcast();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    call("tune", new Class<?>[]{long.class}, 87500L);
+                    Thread.sleep(400);
+                    long last = 87500;
+                    for (int i = 0; i < 100 && manualScan && enabled; i++) {
+                        Object result = call("seekUp", new Class<?>[0]);
+                        long found = (result instanceof Number)
+                                ? ((Number) result).longValue() : 0;
+                        if (found <= 0) {
+                            refreshFreq();
+                            found = freqKhz;
+                        }
+                        log("seekUp -> " + found);
+                        if (found <= last) break;
+                        last = found;
+                        freqKhz = found;
+                        addScanFreq(found);
+                        status = "Memindai… " + scanCount() + " stasiun ketemu";
+                        handler.post(new Runnable() {
+                            @Override public void run() {
+                                updateNotification();
+                                broadcast();
+                            }
+                        });
+                        Thread.sleep(250);
+                    }
+                } catch (Throwable t) {
+                    log("pindai error: " + friendlyError(t));
+                }
+                manualScan = false;
+                scanning = false;
+                status = "Pindai selesai · " + scanCount() + " stasiun";
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        updateNotification();
+                        broadcast();
+                    }
+                });
+            }
+        }).start();
     }
 
     private void cancelScan() {
+        manualScan = false;
+        try { call("cancelSeek", new Class<?>[0]); } catch (Throwable ignored) {}
         try { call("cancelScan", new Class<?>[0]); } catch (Throwable ignored) {}
         scanning = false;
         refreshFreq();
-        status = "Memutar";
+        status = "Pindai selesai · " + scanCount() + " stasiun";
         broadcast();
     }
 
@@ -235,7 +288,7 @@ public class FmService extends Service {
             Class<?> listenerClass =
                     Class.forName("com.samsung.android.media.fmradio.SemFmEventListener");
             Object listener = Proxy.newProxyInstance(
-                    listenerClass.getClassLoader(),
+                    FmService.class.getClassLoader(),
                     new Class<?>[]{listenerClass},
                     new InvocationHandler() {
                         @Override
@@ -250,10 +303,27 @@ public class FmService extends Service {
                         }
                     });
             call("addListener", new Class<?>[]{listenerClass}, listener);
-        } catch (Throwable ignored) {}
+            log("listener terpasang");
+        } catch (Throwable t) {
+            log("listener gagal: " + t);
+        }
     }
 
     private void onFmEvent(final String name, final Object[] args) {
+        StringBuilder lb = new StringBuilder(name);
+        if (args != null) {
+            for (Object arg : args) {
+                lb.append(" ");
+                if (arg instanceof long[]) {
+                    lb.append("[");
+                    for (long v : (long[]) arg) lb.append(v).append(",");
+                    lb.append("]");
+                } else {
+                    lb.append(arg);
+                }
+            }
+        }
+        log(lb.toString());
         handler.post(new Runnable() {
             @Override public void run() {
                 StringBuilder sb = new StringBuilder();
@@ -312,10 +382,12 @@ public class FmService extends Service {
                 long before = freqKhz;
                 refreshFreq();
                 boolean wasScanning = scanning;
-                try {
-                    Object v = call("isScanning", new Class<?>[0]);
-                    scanning = Boolean.TRUE.equals(v);
-                } catch (Throwable ignored) {}
+                if (!manualScan) {
+                    try {
+                        Object v = call("isScanning", new Class<?>[0]);
+                        scanning = Boolean.TRUE.equals(v);
+                    } catch (Throwable ignored) {}
+                }
                 if (wasScanning && !scanning) {
                     status = "Pindai selesai · " + scanCount() + " stasiun";
                     broadcast();
