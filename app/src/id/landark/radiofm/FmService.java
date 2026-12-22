@@ -184,6 +184,14 @@ public class FmService extends Service {
         broadcast();
     }
 
+    private void addScanFreq(long v) {
+        if (v >= 87500 && v <= 108000) {
+            synchronized (scanResults) {
+                if (!scanResults.contains(v)) scanResults.add(v);
+            }
+        }
+    }
+
     private int scanCount() {
         synchronized (scanResults) { return scanResults.size(); }
     }
@@ -254,21 +262,32 @@ public class FmService extends Service {
                         if (arg == null) continue;
                         if (sb.length() > 0) sb.append(" ");
                         sb.append(arg.toString());
-                        // Angka dalam rentang FM dianggap frekuensi hasil pindai
+                        // Frekuensi hasil pindai: angka tunggal (onChannelFound)
+                        // atau daftar sekaligus (onScanFinished/onScanStopped [J)
                         if (arg instanceof Number) {
-                            long v = ((Number) arg).longValue();
-                            if (v >= 87500 && v <= 108000) {
-                                synchronized (scanResults) {
-                                    if (!scanResults.contains(v)) scanResults.add(v);
-                                }
-                            }
+                            addScanFreq(((Number) arg).longValue());
+                        } else if (arg instanceof long[]) {
+                            for (long v : (long[]) arg) addScanFreq(v);
+                        } else if (arg instanceof int[]) {
+                            for (int v : (int[]) arg) addScanFreq(v);
                         }
                     }
                 }
                 String lower = name.toLowerCase();
-                if (lower.contains("rds") || lower.contains("program")
+                if (lower.contains("radiodatasystemreceived")
+                        || lower.contains("rds") || lower.contains("program")
                         || lower.contains("station")) {
-                    if (sb.length() > 0) rds = sb.toString();
+                    StringBuilder text = new StringBuilder();
+                    if (args != null) {
+                        for (Object arg : args) {
+                            if (arg instanceof String
+                                    && ((String) arg).trim().length() > 0) {
+                                if (text.length() > 0) text.append(" · ");
+                                text.append(((String) arg).trim());
+                            }
+                        }
+                    }
+                    if (text.length() > 0) rds = text.toString();
                 }
                 if (scanning) {
                     status = "Memindai… " + scanCount() + " stasiun ketemu";
