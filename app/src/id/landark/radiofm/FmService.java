@@ -32,6 +32,7 @@ public class FmService extends Service {
     public static long freqKhz = 87500;
     public static String status = "";
     public static String rds = "";
+    public static long rssi = Long.MIN_VALUE;
     public static final List<Long> scanResults = new ArrayList<Long>();
     public static final List<String> eventLog = new ArrayList<String>();
     private volatile boolean manualScan = false;
@@ -395,7 +396,14 @@ public class FmService extends Service {
                     status = "Memindai… " + scanCount() + " stasiun ketemu";
                     broadcast();
                 }
-                if (freqKhz != before) {
+                long oldRssi = rssi;
+                try {
+                    Object v = call("getTunningParameter",
+                            new Class<?>[]{String.class, long.class},
+                            "CurrentRSSI", -1L);
+                    if (v instanceof Number) rssi = ((Number) v).longValue();
+                } catch (Throwable ignored) {}
+                if (freqKhz != before || rssi != oldRssi) {
                     updateNotification();
                     broadcast();
                 }

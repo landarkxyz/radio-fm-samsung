@@ -50,7 +50,7 @@ export ANDROID_HOME=/path/ke/android-sdk
 ./build.sh
 ```
 
-Hasilnya `RadioFM-v8.apk`, ditandatangani dengan keystore lokal yang dibuat
+Hasilnya `RadioFM-v9.apk`, ditandatangani dengan keystore lokal yang dibuat
 otomatis saat build pertama.
 
 ## Lisensi

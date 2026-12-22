@@ -95,7 +95,7 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
-    private TextView freqText, rdsText, statusText;
+    private TextView freqText, rdsText, statusText, signalText;
     private Button powerButton, speakerButton, scanButton, starButton;
     private SeekBar dial;
     private LinearLayout stationList;
@@ -165,6 +165,11 @@ public class MainActivity extends Activity {
         statusText.setTextColor(MUTED);
         statusText.setTextSize(14);
         freqCard.addView(statusText);
+
+        signalText = new TextView(this);
+        signalText.setTextColor(ACCENT);
+        signalText.setTextSize(15);
+        freqCard.addView(signalText);
 
         dial = new SeekBar(this);
         dial.setMax(205); // 87.5 .. 108.0, langkah 0.1
@@ -362,6 +367,21 @@ public class MainActivity extends Activity {
         sync();
     }
 
+    private String signalLabel() {
+        if (!FmService.enabled || FmService.rssi == Long.MIN_VALUE) return "";
+        long v = FmService.rssi;
+        // RSSI bisa berupa dBuV positif atau dBm negatif, tergantung chip
+        double pct = v >= 0 ? Math.min(100, v) : (v + 120) * 100.0 / 80.0;
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        int bars = (int) Math.round(pct / 20.0);
+        StringBuilder sb = new StringBuilder("Sinyal ");
+        String[] glyphs = {"▂", "▄", "▅", "▆", "█"};
+        for (int i = 0; i < 5; i++) sb.append(i < bars ? glyphs[i] : "·");
+        sb.append("  ").append(v);
+        return sb.toString();
+    }
+
     private boolean fmSupported() {
         try {
             return getSystemService("FMPlayer") != null;
@@ -387,6 +407,7 @@ public class MainActivity extends Activity {
                     : "Colok earphone kabel dulu";
         }
         statusText.setText(status);
+        signalText.setText(signalLabel());
         powerButton.setText(FmService.enabled ? "❚❚" : "▶");
         speakerButton.setText(FmService.speaker ? "Earphone" : "Speaker");
         scanButton.setText(FmService.scanning ? "Berhenti pindai" : "Pindai stasiun");
