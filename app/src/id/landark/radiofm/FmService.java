@@ -184,6 +184,10 @@ public class FmService extends Service {
         broadcast();
     }
 
+    private int scanCount() {
+        synchronized (scanResults) { return scanResults.size(); }
+    }
+
     private boolean isEnabled() {
         try {
             Object v = call("isRadioEnabled", new Class<?>[0]);
@@ -266,10 +270,13 @@ public class FmService extends Service {
                         || lower.contains("station")) {
                     if (sb.length() > 0) rds = sb.toString();
                 }
+                if (scanning) {
+                    status = "Memindai… " + scanCount() + " stasiun ketemu";
+                }
                 if (lower.contains("scan") && (lower.contains("finish")
                         || lower.contains("complete") || lower.contains("end"))) {
                     scanning = false;
-                    status = "Pindai selesai";
+                    status = "Pindai selesai · " + scanCount() + " stasiun";
                 }
                 refreshFreq();
                 updateNotification();
@@ -285,10 +292,18 @@ public class FmService extends Service {
                 if (!enabled) return;
                 long before = freqKhz;
                 refreshFreq();
+                boolean wasScanning = scanning;
                 try {
                     Object v = call("isScanning", new Class<?>[0]);
                     scanning = Boolean.TRUE.equals(v);
                 } catch (Throwable ignored) {}
+                if (wasScanning && !scanning) {
+                    status = "Pindai selesai · " + scanCount() + " stasiun";
+                    broadcast();
+                } else if (scanning) {
+                    status = "Memindai… " + scanCount() + " stasiun ketemu";
+                    broadcast();
+                }
                 if (freqKhz != before) {
                     updateNotification();
                     broadcast();

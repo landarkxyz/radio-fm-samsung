@@ -422,7 +422,7 @@ public class MainActivity extends Activity {
         }
         Collections.sort(scanned);
         if (!scanned.isEmpty()) {
-            stationList.addView(sectionLabel("Hasil pindai"));
+            stationList.addView(sectionLabel("Hasil pindai · " + scanned.size() + " stasiun"));
             for (long freq : scanned) stationList.addView(stationRow(freq, false));
         }
         String city = "";
